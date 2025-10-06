@@ -1,0 +1,429 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String
+  role          UserRole  @default(USER)
+  tier          UserTier  @default(FREE)
+  isActive      Boolean   @default(true)
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLogin     DateTime?
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  scans         Scan[]
+  assets        Asset[]
+  schedules     ScanSchedule[]
+  reports       Report[]
+  auditLogs     AuditLog[]
+  subscriptions UserSubscription[]
+  apiKeys       ApiKey[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+// VAPT Core Models
+model Scan {
+  id          String     @id @default(cuid())
+  userId      String
+  toolType    VAPTTool
+  target      String
+  status      ScanStatus @default(PENDING)
+  startTime   DateTime   @default(now())
+  endTime     DateTime?
+  duration    Int? // in seconds
+  options     Json?
+  metadata    Json?
+  riskScore   Float?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  findings     Finding[]
+  reports      Report[]
+  assetScans   AssetScan[]
+
+  @@map("scans")
+}
+
+model Finding {
+  id             String               @id @default(cuid())
+  scanId         String
+  title          String
+  description    String               @db.Text
+  severity       VulnerabilitySeverity
+  cvss           Float?
+  cve            String?
+  category       String
+  location       String
+  evidence       String               @db.Text
+  recommendation String               @db.Text
+  isFalsePositive Boolean             @default(false)
+  status         VulnerabilityStatus  @default(OPEN)
+  tags           String[]
+  metadata       Json?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  // Relations
+  scan Scan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@map("findings")
+}
+
+model Asset {
+  id           String    @id @default(cuid())
+  userId       String
+  name         String
+  type         AssetType
+  url          String
+  description  String?
+  tags         String[]
+  isActive     Boolean   @default(true)
+  lastScanDate DateTime?
+  riskScore    Float?
+  metadata     Json?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Relations
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scans      AssetScan[]
+  schedules  ScanSchedule[]
+
+  @@map("assets")
+}
+
+model AssetScan {
+  id      String @id @default(cuid())
+  assetId String
+  scanId  String
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  scan  Scan  @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, scanId])
+  @@map("asset_scans")
+}
+
+model ScanSchedule {
+  id             String   @id @default(cuid())
+  userId         String
+  assetId        String
+  toolType       VAPTTool
+  name           String
+  cronExpression String
+  isActive       Boolean  @default(true)
+  lastRun        DateTime?
+  nextRun        DateTime
+  options        Json?
+  notifications  Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("scan_schedules")
+}
+
+model Report {
+  id        String     @id @default(cuid())
+  userId    String
+  scanId    String?
+  title     String
+  content   Json
+  format    ReportFormat @default(JSON)
+  filePath  String?
+  isPublic  Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  // Relations
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scan Scan? @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@map("reports")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String
+  resource   String
+  resourceId String?
+  details    Json?
+  ipAddress  String?
+  userAgent  String?
+  timestamp  DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}
+
+// Subscription & Billing
+model UserSubscription {
+  id            String           @id @default(cuid())
+  userId        String
+  tier          UserTier
+  status        SubscriptionStatus @default(ACTIVE)
+  startDate     DateTime         @default(now())
+  endDate       DateTime?
+  autoRenew     Boolean          @default(true)
+  paymentMethod String?
+  metadata      Json?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // Relations
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usage SubscriptionUsage[]
+
+  @@map("user_subscriptions")
+}
+
+model SubscriptionUsage {
+  id             String   @id @default(cuid())
+  subscriptionId String
+  month          Int
+  year           Int
+  scansUsed      Int      @default(0)
+  apiCallsUsed   Int      @default(0)
+  storageUsed    BigInt   @default(0) // in bytes
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  subscription UserSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, month, year])
+  @@map("subscription_usage")
+}
+
+// API Management
+model ApiKey {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  key         String   @unique
+  permissions String[]
+  isActive    Boolean  @default(true)
+  lastUsed    DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
+// Notifications
+model Notification {
+  id        String             @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String             @db.Text
+  data      Json?
+  isRead    Boolean            @default(false)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// Compliance & Templates
+model ComplianceFramework {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  version      String
+  description  String   @db.Text
+  requirements Json
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("compliance_frameworks")
+}
+
+// Threat Intelligence
+model ThreatIntelligence {
+  id          String   @id @default(cuid())
+  type        String
+  indicator   String
+  source      String
+  confidence  Float
+  description String   @db.Text
+  tags        String[]
+  isActive    Boolean  @default(true)
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([type, indicator])
+  @@map("threat_intelligence")
+}
+
+// Enums
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  EXPERT
+  AUDITOR
+  USER
+}
+
+enum UserTier {
+  FREE
+  BASIC
+  PREMIUM
+  ENTERPRISE
+}
+
+enum VAPTTool {
+  WEB_VULNERABILITY_SCANNER
+  NETWORK_SCANNER
+  API_SECURITY_TESTER
+  SSL_TLS_ANALYZER
+  DNS_ENUMERATION
+  WHOIS_LOOKUP
+  CLOUD_SECURITY_SCANNER
+  CONTAINER_KUBERNETES_SECURITY
+  OSINT_TOOLKIT
+  MOBILE_APP_SECURITY_ANALYZER
+  BUSINESS_LOGIC_TESTER
+  EXPLOIT_FRAMEWORK_INTEGRATION
+  ADVANCED_REPORTING
+  SECURITY_CONTROLS
+  REAL_TIME_MONITORING
+  SCAN_SCHEDULER
+  ASSET_MANAGEMENT
+  SCAN_HISTORY_COMPARE
+  FALSE_POSITIVE_MANAGEMENT
+  API_INTEGRATION
+}
+
+enum ScanStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum VulnerabilitySeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum VulnerabilityStatus {
+  OPEN
+  CONFIRMED
+  FALSE_POSITIVE
+  FIXED
+  ACCEPTED_RISK
+}
+
+enum AssetType {
+  WEB_APPLICATION
+  API
+  NETWORK
+  MOBILE_APP
+  CLOUD_RESOURCE
+  CONTAINER
+  DOMAIN
+}
+
+enum ReportFormat {
+  JSON
+  PDF
+  CSV
+  XML
+  HTML
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  CANCELLED
+  EXPIRED
+}
+
+enum NotificationType {
+  SCAN_COMPLETED
+  VULNERABILITY_FOUND
+  SCHEDULE_FAILED
+  SUBSCRIPTION_EXPIRING
+  SYSTEM_ALERT
+  SECURITY_ALERT
+}
