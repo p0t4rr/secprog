@@ -75,7 +75,7 @@ All VAPT tools are accessible through REST API endpoints:
 - `/api/vapt/scan/dns` - DNS enumeration
 - `/api/vapt/scan/whois` - WHOIS lookup
 
-## 🎯 Usage
+## Usage
 
 ### Web Vulnerability Scanner
 ```typescript
